@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Minimal Launcher</string>
+    <string name="search_hint">Search apps</string>
+    <string name="favorites_header">Favorites</string>
+    <string name="all_apps_header">All Apps</string>
+    <string name="pin_favorite">Pin to favorites</string>
+    <string name="unpin_favorite">Remove from favorites</string>
+    <string name="app_info">App info</string>
+</resources>
