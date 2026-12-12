@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "MinimalLauncher"
+rootProject.name = "Olo"
 include(":app")

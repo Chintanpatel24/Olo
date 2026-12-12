@@ -13,6 +13,14 @@ class AppListAdapter(
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private val items = mutableListOf<LauncherRow>()
+    private var activeTheme: OloTheme = OloTheme.WALLPAPER
+
+    fun setTheme(theme: OloTheme) {
+        if (activeTheme != theme) {
+            activeTheme = theme
+            notifyDataSetChanged()
+        }
+    }
 
     fun submitList(rows: List<LauncherRow>) {
         items.clear()
@@ -27,6 +35,14 @@ class AppListAdapter(
         if (headerIdx >= 0) return headerIdx
         return items.indexOfFirst {
             it is LauncherRow.App && it.entry.sortLetter >= letter
+        }
+    }
+
+    fun getLetterAt(position: Int): Char? {
+        if (position < 0 || position >= items.size) return null
+        return when (val item = items[position]) {
+            is LauncherRow.Header -> item.title.firstOrNull()
+            is LauncherRow.App -> item.entry.sortLetter
         }
     }
 
@@ -45,8 +61,8 @@ class AppListAdapter(
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val item = items[position]) {
-            is LauncherRow.Header -> (holder as HeaderViewHolder).bind(item.title)
-            is LauncherRow.App -> (holder as AppViewHolder).bind(item.entry, item.isFavorite)
+            is LauncherRow.Header -> (holder as HeaderViewHolder).bind(item.title, activeTheme)
+            is LauncherRow.App -> (holder as AppViewHolder).bind(item.entry, item.isFavorite, activeTheme)
         }
     }
 
@@ -54,8 +70,14 @@ class AppListAdapter(
 
     private class HeaderViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         private val titleView: TextView = view.findViewById(R.id.sectionTitle)
-        fun bind(title: String) {
+        fun bind(title: String, theme: OloTheme) {
             titleView.text = title
+            titleView.setTextColor(theme.textSecondary)
+            if (theme.isWallpaperBacked) {
+                titleView.setShadowLayer(4f, 0f, 1f, 0x80000000.toInt())
+            } else {
+                titleView.setShadowLayer(0f, 0f, 0f, 0)
+            }
         }
     }
 
@@ -63,9 +85,15 @@ class AppListAdapter(
         private val iconView: ImageView = view.findViewById(R.id.appIcon)
         private val labelView: TextView = view.findViewById(R.id.appLabel)
 
-        fun bind(entry: AppEntry, isFavorite: Boolean) {
-            iconView.setImageDrawable(entry.icon)
+        fun bind(entry: AppEntry, isFavorite: Boolean, theme: OloTheme) {
+            theme.applyToIcon(iconView, entry.icon)
             labelView.text = entry.label
+            labelView.setTextColor(theme.textPrimary)
+            if (theme.isWallpaperBacked) {
+                labelView.setShadowLayer(5f, 0f, 1f, 0x80000000.toInt())
+            } else {
+                labelView.setShadowLayer(0f, 0f, 0f, 0)
+            }
             itemView.setOnClickListener { onAppClick(entry) }
             itemView.setOnLongClickListener {
                 onAppLongClick(entry, isFavorite, it)

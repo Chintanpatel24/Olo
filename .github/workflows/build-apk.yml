@@ -1,4 +1,4 @@
-name: Build Minimal Launcher APK
+name: Build Olo APK
 
 on:
   push:
@@ -43,16 +43,17 @@ jobs:
 
       - name: Generate SHA-256 Checksum
         run: |
-          sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
-          cat app/build/outputs/apk/debug/app-debug.apk.sha256 >> "$GITHUB_STEP_SUMMARY"
+          cp app/build/outputs/apk/debug/app-debug.apk olo-debug.apk
+          sha256sum olo-debug.apk > olo-debug.apk.sha256
+          cat olo-debug.apk.sha256 >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK and SHA-256 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: minimal-launcher-debug-apk
+          name: olo-debug-apk
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/debug/app-debug.apk.sha256
+            olo-debug.apk
+            olo-debug.apk.sha256
           if-no-files-found: error
 
       - name: Publish Rolling Release on main
@@ -60,15 +61,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk minimal-launcher-debug.apk
-          sha256sum minimal-launcher-debug.apk > minimal-launcher-debug.apk.sha256
           if gh release view rolling >/dev/null 2>&1; then
-            gh release upload rolling minimal-launcher-debug.apk minimal-launcher-debug.apk.sha256 --clobber
-            gh release edit rolling --target "${{ github.sha }}" --notes "Rolling build from \`main\` (${{ github.sha }})"
+            gh release upload rolling olo-debug.apk olo-debug.apk.sha256 --clobber
+            gh release edit rolling --target "${{ github.sha }}" --title "Olo (Rolling)" --notes "Rolling build from \`main\` (${{ github.sha }})"
           else
-            gh release create rolling minimal-launcher-debug.apk minimal-launcher-debug.apk.sha256 \
+            gh release create rolling olo-debug.apk olo-debug.apk.sha256 \
               --target "${{ github.sha }}" \
-              --title "Minimal Launcher (Rolling)" \
+              --title "Olo (Rolling)" \
               --notes "Rolling build from \`main\` (${{ github.sha }})" \
               --prerelease
           fi

@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Minimal Launcher</string>
+    <string name="app_name">Olo</string>
     <string name="search_hint">Search apps…</string>
     <string name="empty_favorites_hint">Slide along the right edge to browse all apps.\nLong-press any app to pin it here.</string>
     <string name="pin_favorite">Add to favorites</string>
     <string name="unpin_favorite">Remove from favorites</string>
     <string name="app_info">App info</string>
     <string name="search_cd">Search apps</string>
+    <string name="theme_cd">Choose theme</string>
+    <string name="choose_theme">Choose theme</string>
 </resources>

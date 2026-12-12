@@ -1,11 +1,12 @@
-# Minimal Launcher
+# Olo
 
 Pure UI-layer Android home launcher with zero background services, zero network access, and zero tracking.
 
-## Build APK with GitHub Actions
+## Features
+- **Favorites-only Home**: Clean Clock/Date header and pinned apps.
+- **Smooth A–Z Wave Scrubber**: Slide along the right edge to browse all apps; scroll-synced highlight.
+- **Themes & Adaptive Icon Styling**: Switch between *Wallpaper*, *Obsidian (Monochrome)*, *Paper (Light)*, *Sage*, *Midnight*, *Amber*, and *Minimal Dots* (icons automatically adapt to monochrome, tinted, or minimal dots).
 
-1. Push the `minimal-launcher` directory to a GitHub repository.
-2. Open the **Actions** tab in your GitHub repository.
-3. Select the **Build Minimal Launcher APK** workflow (or click **Run workflow**).
-4. Download the **minimal-launcher-debug-apk** artifact (`app-debug.apk`).
-5. Transfer `app-debug.apk` to your Google Pixel and install it, then select **Minimal Launcher** in **Settings → Apps → Default apps → Home app**.
+## Download APK
+
+Grab the latest rolling APK from the **Releases** page (`rolling` tag), or build via **Actions → Build Olo APK**.
