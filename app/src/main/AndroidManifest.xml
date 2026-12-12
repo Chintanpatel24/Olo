@@ -2,8 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Required on Android 11+ (including Google Pixel) solely to list launchable apps. -->
+    <!-- ACCESS_HIDDEN_PROFILES (Android 15+) allows listing/unlocking Private Space when set as default launcher. -->
     <!-- No INTERNET, no location, no contacts, no usage stats, no background services. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES" />
 
     <application
         android:allowBackup="false"

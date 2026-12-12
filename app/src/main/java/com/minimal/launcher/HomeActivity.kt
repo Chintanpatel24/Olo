@@ -4,12 +4,15 @@ import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
+import android.os.UserHandle
+import android.os.UserManager
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.text.Editable
@@ -37,7 +40,7 @@ import kotlin.math.abs
 /**
  * Olo: pure UI-layer home launcher.
  * - Home mode shows Clock/Date + Favorites.
- * - Right-edge A-Z wave scrubber reveals All Apps.
+ * - Right-edge A-Z wave scrubber reveals All Apps + Android 15+ Private Space.
  * - Right-to-left swipe cycles enabled theme templates.
  * - Zero background services, zero network access, zero tracking.
  */
@@ -59,11 +62,16 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var dateText: TextClock
     private lateinit var swipeDetector: GestureDetector
 
+    private lateinit var launcherApps: LauncherApps
+    private lateinit var userManager: UserManager
+
     private val prefs by lazy {
         getSharedPreferences("olo_launcher_prefs", Context.MODE_PRIVATE)
     }
 
     private var allApps: List<AppEntry> = emptyList()
+    private var privateApps: List<AppEntry> = emptyList()
+    private var privateSpaceUser: UserHandle? = null
     private var favoriteKeys: MutableSet<String> = mutableSetOf()
     private var viewMode: ViewMode = ViewMode.HOME
     private var currentTheme: ThemeTemplate = ThemeStore.builtInThemes.first()
@@ -74,10 +82,22 @@ class HomeActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { /* System updates default home automatically */ }
 
+    private val profileCallback = object : LauncherApps.Callback() {
+        override fun onPackageRemoved(packageName: String?, user: UserHandle?) = refreshAppsOnUi()
+        override fun onPackageAdded(packageName: String?, user: UserHandle?) = refreshAppsOnUi()
+        override fun onPackageChanged(packageName: String?, user: UserHandle?) = refreshAppsOnUi()
+        override fun onPackagesAvailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = refreshAppsOnUi()
+        override fun onPackagesUnavailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = refreshAppsOnUi()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_home)
+
+        launcherApps = getSystemService(LauncherApps::class.java)
+        userManager = getSystemService(UserManager::class.java)
+        launcherApps.registerCallback(profileCallback)
 
         rootContainer = findViewById(R.id.rootContainer)
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { v, insets ->
@@ -101,7 +121,8 @@ class HomeActivity : AppCompatActivity() {
 
         adapter = AppListAdapter(
             onAppClick = { launchApp(it) },
-            onAppLongClick = { entry, isFav, anchor -> showAppMenu(entry, isFav, anchor) }
+            onAppLongClick = { entry, isFav, anchor -> showAppMenu(entry, isFav, anchor) },
+            onPrivateSpaceToggle = { togglePrivateSpace() }
         )
         recyclerView.adapter = adapter
 
@@ -189,6 +210,11 @@ class HomeActivity : AppCompatActivity() {
         applyTheme(currentTheme)
     }
 
+    override fun onDestroy() {
+        launcherApps.unregisterCallback(profileCallback)
+        super.onDestroy()
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         swipeDetector.onTouchEvent(ev)
         return super.dispatchTouchEvent(ev)
@@ -210,6 +236,35 @@ class HomeActivity : AppCompatActivity() {
     override fun onBackPressed() {
         if (viewMode != ViewMode.HOME) {
             enterHomeMode()
+        }
+    }
+
+    private fun refreshAppsOnUi() {
+        runOnUiThread {
+            loadInstalledApps()
+            rebuildRows()
+        }
+    }
+
+    private fun findPrivateSpaceUser(): UserHandle? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return null
+        return runCatching {
+            launcherApps.profiles.firstOrNull { profile ->
+                launcherApps.getLauncherUserInfo(profile)?.userType == UserManager.USER_TYPE_PROFILE_PRIVATE
+            }
+        }.getOrNull()
+    }
+
+    private fun isPrivateSpaceLocked(): Boolean {
+        val user = privateSpaceUser ?: return true
+        return userManager.isQuietModeEnabled(user)
+    }
+
+    private fun togglePrivateSpace() {
+        val user = privateSpaceUser ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val currentlyLocked = userManager.isQuietModeEnabled(user)
+            userManager.requestQuietModeEnabled(!currentlyLocked, user)
         }
     }
 
@@ -365,22 +420,39 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun loadInstalledApps() {
-        val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
-            addCategory(Intent.CATEGORY_LAUNCHER)
-        }
-        val resolved = packageManager.queryIntentActivities(mainIntent, 0)
-        allApps = resolved
+        val myUser = Process.myUserHandle()
+        allApps = launcherApps.getActivityList(null, myUser)
             .asSequence()
-            .filter { it.activityInfo.packageName != packageName }
+            .filter { it.componentName.packageName != packageName }
             .map { info ->
                 AppEntry(
-                    label = info.loadLabel(packageManager).toString(),
-                    componentName = ComponentName(info.activityInfo.packageName, info.activityInfo.name),
-                    icon = info.loadIcon(packageManager)
+                    label = info.label.toString(),
+                    componentName = info.componentName,
+                    icon = info.getIcon(0),
+                    userHandle = myUser
                 )
             }
             .sortedBy { it.label.lowercase() }
             .toList()
+
+        privateSpaceUser = findPrivateSpaceUser()
+        val pUser = privateSpaceUser
+        privateApps = if (pUser != null && !userManager.isQuietModeEnabled(pUser)) {
+            launcherApps.getActivityList(null, pUser)
+                .asSequence()
+                .map { info ->
+                    AppEntry(
+                        label = info.label.toString(),
+                        componentName = info.componentName,
+                        icon = info.getIcon(0),
+                        userHandle = pUser
+                    )
+                }
+                .sortedBy { it.label.lowercase() }
+                .toList()
+        } else {
+            emptyList()
+        }
     }
 
     private fun rebuildRows() {
@@ -402,14 +474,23 @@ class HomeActivity : AppCompatActivity() {
                     }
                     rows.add(LauncherRow.App(app, isFavorite = favoriteKeys.contains(app.key)))
                 }
+                if (privateSpaceUser != null) {
+                    val locked = isPrivateSpaceLocked()
+                    rows.add(LauncherRow.Header("Private Space"))
+                    rows.add(LauncherRow.PrivateSpaceToggle(locked))
+                    if (!locked) {
+                        privateApps.forEach { rows.add(LauncherRow.App(it, isFavorite = false)) }
+                    }
+                }
             }
             ViewMode.SEARCH -> {
                 emptyFavoritesHint.visibility = View.GONE
                 val trimmed = searchInput.text?.toString()?.trim().orEmpty()
+                val combined = allApps + privateApps
                 val filtered = if (trimmed.isEmpty()) {
-                    allApps
+                    combined
                 } else {
-                    allApps.filter { it.label.contains(trimmed, ignoreCase = true) }
+                    combined.filter { it.label.contains(trimmed, ignoreCase = true) }
                 }
                 filtered.forEach { rows.add(LauncherRow.App(it, favoriteKeys.contains(it.key))) }
             }
@@ -418,12 +499,9 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun launchApp(entry: AppEntry) {
-        val intent = Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_LAUNCHER)
-            component = entry.componentName
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+        runCatching {
+            launcherApps.startMainActivity(entry.componentName, entry.userHandle, null, null)
         }
-        startActivity(intent)
         if (viewMode != ViewMode.HOME) {
             enterHomeMode()
         }
@@ -431,10 +509,13 @@ class HomeActivity : AppCompatActivity() {
 
     private fun showAppMenu(entry: AppEntry, isFavorite: Boolean, anchor: View) {
         val menu = PopupMenu(this, anchor)
+        val isPersonal = entry.userHandle == Process.myUserHandle()
         val toggleId = 1
         val infoId = 2
         val settingsId = 3
-        menu.menu.add(0, toggleId, 0, if (isFavorite) R.string.unpin_favorite else R.string.pin_favorite)
+        if (isPersonal) {
+            menu.menu.add(0, toggleId, 0, if (isFavorite) R.string.unpin_favorite else R.string.pin_favorite)
+        }
         menu.menu.add(0, infoId, 1, R.string.app_info)
         menu.menu.add(0, settingsId, 2, R.string.olo_settings)
         menu.setOnMenuItemClickListener { item ->
@@ -446,11 +527,9 @@ class HomeActivity : AppCompatActivity() {
                     true
                 }
                 infoId -> {
-                    val infoIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.fromParts("package", entry.componentName.packageName, null)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching {
+                        launcherApps.startAppDetailsActivity(entry.componentName, entry.userHandle, null, null)
                     }
-                    startActivity(infoIntent)
                     true
                 }
                 settingsId -> {
