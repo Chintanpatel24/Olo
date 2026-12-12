@@ -69,13 +69,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view rolling >/dev/null 2>&1; then
-            gh release upload rolling olo-debug.apk olo-debug.apk.sha256 --clobber
-            gh release edit rolling --target "${{ github.sha }}" --title "Olo (Rolling)" --notes "Rolling build from \`main\` (${{ github.sha }})"
-          else
-            gh release create rolling olo-debug.apk olo-debug.apk.sha256 \
-              --target "${{ github.sha }}" \
-              --title "Olo (Rolling)" \
-              --notes "Rolling build from \`main\` (${{ github.sha }})" \
-              --prerelease
-          fi
+          gh release delete rolling --cleanup-tag -y >/dev/null 2>&1 || true
+          gh release create rolling olo-debug.apk olo-debug.apk.sha256 \
+            --target "${{ github.sha }}" \
+            --title "Olo (Rolling)" \
+            --notes "Rolling build from \`main\` (${{ github.sha }})" \
+            --prerelease
