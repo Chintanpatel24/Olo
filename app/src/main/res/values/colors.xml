@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="text_primary">#FFFFFFFF</color>
+    <color name="text_secondary">#B3FFFFFF</color>
+    <color name="text_muted">#80FFFFFF</color>
+    <color name="scrim_bg">#33000000</color>
+    <color name="search_bg">#26FFFFFF</color>
+    <color name="pill_bg">#D918181B</color>
+</resources>
