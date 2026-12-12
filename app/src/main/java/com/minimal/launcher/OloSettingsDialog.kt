@@ -2,6 +2,8 @@ package com.minimal.launcher
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.view.View
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
@@ -22,7 +24,8 @@ object OloSettingsDialog {
         isDefaultLauncher: Boolean,
         onCurveChanged: (Float) -> Unit,
         onThemeSelected: (ThemeTemplate) -> Unit,
-        onRequestDefaultLauncher: () -> Unit
+        onRequestDefaultLauncher: () -> Unit,
+        onPickWallpaperImage: ((String?) -> Unit) -> Unit
     ) {
         val dp = context.resources.displayMetrics.density
         val pad = (18 * dp).toInt()
@@ -34,7 +37,7 @@ object OloSettingsDialog {
 
         // 1. A-Z Wave Curve Slider
         val curveLabel = TextView(context).apply {
-            text = "A–Z Wave Curve: ${currentCurveDp.toInt()} dp"
+            text = "A-Z Wave Curve: ${currentCurveDp.toInt()} dp"
             textSize = 15f
         }
         root.addView(curveLabel)
@@ -44,7 +47,7 @@ object OloSettingsDialog {
             progress = currentCurveDp.toInt().coerceIn(0, 52)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
-                    curveLabel.text = "A–Z Wave Curve: $value dp"
+                    curveLabel.text = "A-Z Wave Curve: $value dp"
                     if (fromUser) onCurveChanged(value.toFloat())
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) = Unit
@@ -105,9 +108,9 @@ object OloSettingsDialog {
         }
 
         val addTemplateBtn = Button(context).apply {
-            text = "+ Add Custom Template"
+            text = "Add Custom Template"
             setOnClickListener {
-                showCreateTemplateDialog(context, prefs) { created ->
+                showCreateTemplateDialog(context, prefs, onPickWallpaperImage) { created ->
                     ThemeStore.setSelectedTheme(prefs, created.id)
                     onThemeSelected(created)
                     populateTemplates()
@@ -138,6 +141,7 @@ object OloSettingsDialog {
     private fun showCreateTemplateDialog(
         context: Context,
         prefs: SharedPreferences,
+        onPickWallpaperImage: ((String?) -> Unit) -> Unit,
         onCreated: (ThemeTemplate) -> Unit
     ) {
         val dp = context.resources.displayMetrics.density
@@ -152,8 +156,29 @@ object OloSettingsDialog {
         }
         container.addView(nameInput)
 
+        var selectedWallpaperPath: String? = null
+        val wallpaperStatus = TextView(context).apply {
+            text = "No image selected"
+            textSize = 12f
+            visibility = View.GONE
+            setPadding(0, (4 * dp).toInt(), 0, (4 * dp).toInt())
+        }
+        val pickImageBtn = Button(context).apply {
+            text = "Choose Wallpaper Image"
+            visibility = View.GONE
+            setOnClickListener {
+                onPickWallpaperImage { path ->
+                    if (path != null) {
+                        selectedWallpaperPath = path
+                        wallpaperStatus.text = "Wallpaper image selected"
+                    }
+                }
+            }
+        }
+
         val bgOptions = listOf(
-            "Wallpaper" to Triple(true, false, 0x00000000),
+            "System Wallpaper" to Triple(true, false, 0x00000000),
+            "Custom Image" to Triple(true, false, 0x00000000),
             "OLED Black" to Triple(false, false, 0xFF09090B.toInt()),
             "Paper Light" to Triple(false, true, 0xFFF5F4F0.toInt()),
             "Deep Navy" to Triple(false, false, 0xFF0B1120.toInt()),
@@ -161,9 +186,19 @@ object OloSettingsDialog {
         )
         val bgSpinner = Spinner(context).apply {
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, bgOptions.map { it.first })
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                    val isCustomImage = pos == 1
+                    pickImageBtn.visibility = if (isCustomImage) View.VISIBLE else View.GONE
+                    wallpaperStatus.visibility = if (isCustomImage) View.VISIBLE else View.GONE
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
         }
         container.addView(TextView(context).apply { text = "Background"; setPadding(0, (10 * dp).toInt(), 0, 0) })
         container.addView(bgSpinner)
+        container.addView(pickImageBtn)
+        container.addView(wallpaperStatus)
 
         val accentOptions = listOf(
             "White" to 0xFFFFFFFF.toInt(),
@@ -192,10 +227,12 @@ object OloSettingsDialog {
             .setPositiveButton("Save") { _, _ ->
                 val rawName = nameInput.text?.toString()?.trim().orEmpty()
                 val name = rawName.ifEmpty { "Custom ${(System.currentTimeMillis() % 1000)}" }
-                val (_, bgSpec) = bgOptions[bgSpinner.selectedItemPosition]
+                val bgIndex = bgSpinner.selectedItemPosition
+                val (_, bgSpec) = bgOptions[bgIndex]
                 val (_, accent) = accentOptions[accentSpinner.selectedItemPosition]
                 val treatment = iconTreatments[iconSpinner.selectedItemPosition]
                 val isLight = bgSpec.second
+                val wpPath = if (bgIndex == 1) selectedWallpaperPath else null
 
                 val template = ThemeTemplate(
                     id = "custom_${System.currentTimeMillis()}",
@@ -209,6 +246,7 @@ object OloSettingsDialog {
                     accentColor = accent,
                     surfaceColor = if (isLight) 0xFFE4E4E0.toInt() else 0xE61C1C1E.toInt(),
                     iconTreatment = treatment,
+                    wallpaperPath = wpPath,
                     isBuiltIn = false
                 )
                 ThemeStore.addCustomTheme(prefs, template)

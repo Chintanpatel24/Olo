@@ -7,7 +7,10 @@ import android.content.Intent
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
@@ -23,6 +26,7 @@ import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.PopupMenu
 import android.widget.TextClock
 import android.widget.TextView
@@ -35,7 +39,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * Olo: pure UI-layer home launcher.
@@ -49,6 +56,8 @@ class HomeActivity : AppCompatActivity() {
     private enum class ViewMode { HOME, ALL_APPS, SEARCH }
 
     private lateinit var rootContainer: View
+    private lateinit var customWallpaperImage: ImageView
+    private lateinit var scrimOverlay: View
     private lateinit var recyclerView: RecyclerView
     private lateinit var layoutManager: LinearLayoutManager
     private lateinit var adapter: AppListAdapter
@@ -82,6 +91,16 @@ class HomeActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { /* System updates default home automatically */ }
 
+    private var pendingWallpaperCallback: ((String?) -> Unit)? = null
+    private val pickWallpaperLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        val cb = pendingWallpaperCallback
+        pendingWallpaperCallback = null
+        val savedPath = if (uri != null) saveWallpaperLocally(uri) else null
+        cb?.invoke(savedPath)
+    }
+
     private val profileCallback = object : LauncherApps.Callback() {
         override fun onPackageRemoved(packageName: String?, user: UserHandle?) = refreshAppsOnUi()
         override fun onPackageAdded(packageName: String?, user: UserHandle?) = refreshAppsOnUi()
@@ -100,6 +119,8 @@ class HomeActivity : AppCompatActivity() {
         launcherApps.registerCallback(profileCallback)
 
         rootContainer = findViewById(R.id.rootContainer)
+        customWallpaperImage = findViewById(R.id.customWallpaperImage)
+        scrimOverlay = findViewById(R.id.scrimOverlay)
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -331,15 +352,60 @@ class HomeActivity : AppCompatActivity() {
             },
             onRequestDefaultLauncher = {
                 requestDefaultLauncher()
+            },
+            onPickWallpaperImage = { cb ->
+                pendingWallpaperCallback = cb
+                pickWallpaperLauncher.launch(arrayOf("image/*"))
             }
         )
     }
 
+    private fun saveWallpaperLocally(uri: Uri): String? {
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val maxDim = max(bounds.outWidth, bounds.outHeight)
+            var sampleSize = 1
+            while (maxDim / sampleSize > 2400) sampleSize *= 2
+
+            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val bitmap = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                ?: return null
+
+            val dir = File(filesDir, "wallpapers").apply { mkdirs() }
+            val outFile = File(dir, "wp_${System.currentTimeMillis()}.jpg")
+            FileOutputStream(outFile).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            }
+            bitmap.recycle()
+            outFile.absolutePath
+        }.getOrNull()
+    }
+
     private fun applyTheme(theme: ThemeTemplate) {
         currentTheme = theme
-        if (theme.isWallpaperBacked) {
+        val wpFile = theme.wallpaperPath?.let { File(it) }?.takeIf { it.exists() }
+        if (wpFile != null) {
+            val bmp = BitmapFactory.decodeFile(wpFile.absolutePath)
+            if (bmp != null) {
+                customWallpaperImage.setImageBitmap(bmp)
+                customWallpaperImage.visibility = View.VISIBLE
+                scrimOverlay.visibility = View.VISIBLE
+                rootContainer.setBackgroundColor(0xFF000000.toInt())
+            } else {
+                customWallpaperImage.visibility = View.GONE
+                scrimOverlay.visibility = View.GONE
+                rootContainer.setBackgroundResource(R.drawable.bg_scrim_gradient)
+            }
+        } else if (theme.isWallpaperBacked) {
+            customWallpaperImage.setImageDrawable(null)
+            customWallpaperImage.visibility = View.GONE
+            scrimOverlay.visibility = View.GONE
             rootContainer.setBackgroundResource(R.drawable.bg_scrim_gradient)
         } else {
+            customWallpaperImage.setImageDrawable(null)
+            customWallpaperImage.visibility = View.GONE
+            scrimOverlay.visibility = View.GONE
             rootContainer.setBackgroundColor(theme.backgroundColor)
         }
 

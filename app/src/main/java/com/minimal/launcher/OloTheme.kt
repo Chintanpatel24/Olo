@@ -33,6 +33,7 @@ data class ThemeTemplate(
     val accentColor: Int,
     val surfaceColor: Int,
     val iconTreatment: IconTreatment,
+    val wallpaperPath: String? = null,
     val isBuiltIn: Boolean = true
 ) {
     fun applyToIcon(imageView: ImageView, originalIcon: Drawable) {
@@ -240,6 +241,7 @@ object ThemeStore {
                         accentColor = obj.getInt("accentColor"),
                         surfaceColor = obj.getInt("surfaceColor"),
                         iconTreatment = IconTreatment.fromName(obj.optString("iconTreatment")),
+                        wallpaperPath = obj.optString("wallpaperPath", "").ifEmpty { null },
                         isBuiltIn = false
                     )
                 )
@@ -263,6 +265,7 @@ object ThemeStore {
                 put("accentColor", t.accentColor)
                 put("surfaceColor", t.surfaceColor)
                 put("iconTreatment", t.iconTreatment.name)
+                if (t.wallpaperPath != null) put("wallpaperPath", t.wallpaperPath)
             }
             arr.put(obj)
         }
