@@ -8,11 +8,12 @@ import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 
 /**
- * Minimal right-edge A-Z scrubber with subtle wave-style horizontal offset
- * and haptic feedback on letter change.
+ * Niagara-inspired right-edge alphabet scrubber with smooth cosine wave displacement.
  */
 class AlphabetScrubberView @JvmOverloads constructor(
     context: Context,
@@ -28,16 +29,13 @@ class AlphabetScrubberView @JvmOverloads constructor(
     private var touchY: Float = -1f
 
     private val density = resources.displayMetrics.density
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x99FFFFFF.toInt()
+    private val baseTextSize = 10.5f * density
+    private val maxWaveDisplacement = 24f * density
+
+    private val letterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        textSize = 11f * density
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setShadowLayer(3f, 0f, 1f, 0x66000000)
-    }
-    private val activePaint = Paint(paint).apply {
-        color = 0xFFFFFFFF.toInt()
-        textSize = 14f * density
+        setShadowLayer(4f, 0f, 1f, 0x80000000.toInt())
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -46,24 +44,26 @@ class AlphabetScrubberView @JvmOverloads constructor(
 
         val availableHeight = (height - paddingTop - paddingBottom).toFloat()
         val step = availableHeight / letters.size
-        val baseX = width - 12f * density
-        val waveRadius = 3.5f * step
+        val baseX = width - 16f * density
+        val waveRadius = 4.5f * step
 
         letters.forEachIndexed { index, ch ->
             val centerY = paddingTop + step * (index + 0.5f)
-            val isActive = index == activeIndex
-            val p = if (isActive) activePaint else paint
-
-            val xOffset = if (touchY >= 0f) {
+            val influence = if (touchY >= 0f) {
                 val dist = abs(centerY - touchY)
                 if (dist < waveRadius) {
-                    val ratio = 1f - (dist / waveRadius)
-                    -10f * density * ratio * ratio
+                    0.5f * (1f + cos((dist / waveRadius) * PI).toFloat())
                 } else 0f
             } else 0f
 
-            val baseline = centerY - (p.descent() + p.ascent()) / 2f
-            canvas.drawText(ch.toString(), baseX + xOffset, baseline, p)
+            val xOffset = -maxWaveDisplacement * influence
+            val isActive = index == activeIndex
+            letterPaint.textSize = baseTextSize + (5f * density * influence)
+            val alpha = if (isActive) 255 else (140 + (115 * influence).toInt()).coerceIn(140, 255)
+            letterPaint.color = (alpha shl 24) or 0x00FFFFFF
+
+            val baseline = centerY - (letterPaint.descent() + letterPaint.ascent()) / 2f
+            canvas.drawText(ch.toString(), baseX + xOffset, baseline, letterPaint)
         }
     }
 

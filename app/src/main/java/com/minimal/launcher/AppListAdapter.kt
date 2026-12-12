@@ -26,7 +26,7 @@ class AppListAdapter(
         }
         if (headerIdx >= 0) return headerIdx
         return items.indexOfFirst {
-            it is LauncherRow.App && !it.isFavorite && it.entry.sortLetter >= letter
+            it is LauncherRow.App && it.entry.sortLetter >= letter
         }
     }
 
