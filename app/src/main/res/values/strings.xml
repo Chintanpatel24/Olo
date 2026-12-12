@@ -2,11 +2,14 @@
 <resources>
     <string name="app_name">Olo</string>
     <string name="search_hint">Search apps…</string>
-    <string name="empty_favorites_hint">Slide along the right edge to browse all apps.\nLong-press any app to pin it here.</string>
+    <string name="empty_favorites_hint">Slide along the right edge to browse all apps.\nSwipe left to switch themes · Long-press clock for settings.</string>
     <string name="pin_favorite">Add to favorites</string>
     <string name="unpin_favorite">Remove from favorites</string>
     <string name="app_info">App info</string>
+    <string name="olo_settings">Olo settings</string>
     <string name="search_cd">Search apps</string>
-    <string name="theme_cd">Choose theme</string>
-    <string name="choose_theme">Choose theme</string>
+    <string name="set_default_title">Set Olo as default launcher?</string>
+    <string name="set_default_message">Make Olo your home screen on this device. No background services or tracking are used.</string>
+    <string name="set_default_action">Set as default</string>
+    <string name="not_now">Not now</string>
 </resources>

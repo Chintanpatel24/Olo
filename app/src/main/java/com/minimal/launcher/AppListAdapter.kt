@@ -13,9 +13,9 @@ class AppListAdapter(
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private val items = mutableListOf<LauncherRow>()
-    private var activeTheme: OloTheme = OloTheme.WALLPAPER
+    private var activeTheme: ThemeTemplate = ThemeStore.builtInThemes.first()
 
-    fun setTheme(theme: OloTheme) {
+    fun setTheme(theme: ThemeTemplate) {
         if (activeTheme != theme) {
             activeTheme = theme
             notifyDataSetChanged()
@@ -70,7 +70,7 @@ class AppListAdapter(
 
     private class HeaderViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         private val titleView: TextView = view.findViewById(R.id.sectionTitle)
-        fun bind(title: String, theme: OloTheme) {
+        fun bind(title: String, theme: ThemeTemplate) {
             titleView.text = title
             titleView.setTextColor(theme.textSecondary)
             if (theme.isWallpaperBacked) {
@@ -85,7 +85,7 @@ class AppListAdapter(
         private val iconView: ImageView = view.findViewById(R.id.appIcon)
         private val labelView: TextView = view.findViewById(R.id.appLabel)
 
-        fun bind(entry: AppEntry, isFavorite: Boolean, theme: OloTheme) {
+        fun bind(entry: AppEntry, isFavorite: Boolean, theme: ThemeTemplate) {
             theme.applyToIcon(iconView, entry.icon)
             labelView.text = entry.label
             labelView.setTextColor(theme.textPrimary)

@@ -39,7 +39,12 @@ class AlphabetScrubberView @JvmOverloads constructor(
 
     private val density = resources.displayMetrics.density
     private val baseTextSize = 10f * density
-    private val maxWaveDisplacement = 26f * density
+    private var maxWaveDisplacement = 26f * density
+
+    fun setWaveAmplitudeDp(dp: Float) {
+        maxWaveDisplacement = dp.coerceIn(0f, 56f) * density
+        invalidate()
+    }
 
     private val letterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER

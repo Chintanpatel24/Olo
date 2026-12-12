@@ -1,16 +1,21 @@
 package com.minimal.launcher
 
+import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -18,6 +23,7 @@ import android.widget.ImageButton
 import android.widget.PopupMenu
 import android.widget.TextClock
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -26,11 +32,14 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import kotlin.math.abs
 
 /**
  * Olo: pure UI-layer home launcher.
- * Home mode shows Clock/Date + Favorites; scrubbing A-Z or tapping Search reveals All Apps.
- * Zero background services, zero network access, zero analytics or tracking.
+ * - Home mode shows Clock/Date + Favorites.
+ * - Right-edge A-Z wave scrubber reveals All Apps.
+ * - Right-to-left swipe cycles enabled theme templates.
+ * - Zero background services, zero network access, zero tracking.
  */
 class HomeActivity : AppCompatActivity() {
 
@@ -42,12 +51,13 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var adapter: AppListAdapter
     private lateinit var searchInput: EditText
     private lateinit var searchButton: ImageButton
-    private lateinit var themeButton: ImageButton
     private lateinit var emptyFavoritesHint: TextView
     private lateinit var letterBubble: TextView
+    private lateinit var themeToastPill: TextView
     private lateinit var scrubber: AlphabetScrubberView
     private lateinit var clockText: TextClock
     private lateinit var dateText: TextClock
+    private lateinit var swipeDetector: GestureDetector
 
     private val prefs by lazy {
         getSharedPreferences("olo_launcher_prefs", Context.MODE_PRIVATE)
@@ -56,7 +66,13 @@ class HomeActivity : AppCompatActivity() {
     private var allApps: List<AppEntry> = emptyList()
     private var favoriteKeys: MutableSet<String> = mutableSetOf()
     private var viewMode: ViewMode = ViewMode.HOME
-    private var currentTheme: OloTheme = OloTheme.WALLPAPER
+    private var currentTheme: ThemeTemplate = ThemeStore.builtInThemes.first()
+    private var isScrubbing: Boolean = false
+    private var defaultPromptShown: Boolean = false
+
+    private val homeRoleLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { /* System updates default home automatically */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,9 +89,9 @@ class HomeActivity : AppCompatActivity() {
         recyclerView = findViewById(R.id.appRecyclerView)
         searchInput = findViewById(R.id.searchInput)
         searchButton = findViewById(R.id.searchButton)
-        themeButton = findViewById(R.id.themeButton)
         emptyFavoritesHint = findViewById(R.id.emptyFavoritesHint)
         letterBubble = findViewById(R.id.letterBubble)
+        themeToastPill = findViewById(R.id.themeToastPill)
         scrubber = findViewById(R.id.alphabetScrubber)
         clockText = findViewById(R.id.clockText)
         dateText = findViewById(R.id.dateText)
@@ -100,6 +116,25 @@ class HomeActivity : AppCompatActivity() {
             }
         })
 
+        swipeDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(
+                e1: MotionEvent?,
+                e2: MotionEvent,
+                velocityX: Float,
+                velocityY: Float
+            ): Boolean {
+                if (isScrubbing || e1 == null) return false
+                val dx = e2.x - e1.x
+                val dy = e2.y - e1.y
+                val startedNearScrubber = e1.x >= scrubber.left
+                if (!startedNearScrubber && dx < -100f && abs(dx) > abs(dy) * 1.5f && abs(velocityX) > 250f) {
+                    cycleThemeBySwipe()
+                    return true
+                }
+                return false
+            }
+        })
+
         clockText.setOnClickListener {
             runCatching { startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }
         }
@@ -109,11 +144,12 @@ class HomeActivity : AppCompatActivity() {
             }
         }
         findViewById<View>(R.id.headerContainer).setOnLongClickListener {
-            showThemePicker()
+            openOloSettings()
             true
         }
 
         scrubber.onScrubStateChanged = { active ->
+            isScrubbing = active
             letterBubble.visibility = if (active) View.VISIBLE else View.GONE
         }
         scrubber.onLetterSelected = { letter ->
@@ -126,8 +162,6 @@ class HomeActivity : AppCompatActivity() {
                 layoutManager.scrollToPositionWithOffset(pos, 0)
             }
         }
-
-        themeButton.setOnClickListener { showThemePicker() }
 
         searchButton.setOnClickListener {
             if (viewMode == ViewMode.SEARCH) {
@@ -148,14 +182,23 @@ class HomeActivity : AppCompatActivity() {
         })
 
         favoriteKeys = prefs.getStringSet(KEY_FAVORITES, emptySet())?.toMutableSet() ?: mutableSetOf()
-        currentTheme = OloTheme.fromId(prefs.getString(KEY_THEME, OloTheme.WALLPAPER.id))
+        val curveDp = prefs.getFloat(KEY_WAVE_CURVE_DP, 26f)
+        scrubber.setWaveAmplitudeDp(curveDp)
+
+        currentTheme = ThemeStore.getSelectedTheme(prefs)
         applyTheme(currentTheme)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        swipeDetector.onTouchEvent(ev)
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onResume() {
         super.onResume()
         loadInstalledApps()
         rebuildRows()
+        maybePromptDefaultLauncher()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -170,7 +213,74 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyTheme(theme: OloTheme) {
+    private fun cycleThemeBySwipe() {
+        val next = ThemeStore.nextSwipeTheme(prefs, currentTheme.id)
+        applyTheme(next)
+        showThemeToast(next.displayName)
+    }
+
+    private fun showThemeToast(name: String) {
+        themeToastPill.animate().cancel()
+        themeToastPill.text = name
+        themeToastPill.alpha = 1f
+        themeToastPill.visibility = View.VISIBLE
+        themeToastPill.animate()
+            .alpha(0f)
+            .setStartDelay(900L)
+            .setDuration(250L)
+            .withEndAction { themeToastPill.visibility = View.GONE }
+            .start()
+    }
+
+    private fun isDefaultLauncher(): Boolean {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        return resolved?.activityInfo?.packageName == packageName
+    }
+
+    private fun maybePromptDefaultLauncher() {
+        if (defaultPromptShown || isDefaultLauncher()) return
+        defaultPromptShown = true
+        AlertDialog.Builder(this)
+            .setTitle(R.string.set_default_title)
+            .setMessage(R.string.set_default_message)
+            .setPositiveButton(R.string.set_default_action) { _, _ -> requestDefaultLauncher() }
+            .setNegativeButton(R.string.not_now, null)
+            .show()
+    }
+
+    private fun requestDefaultLauncher() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = getSystemService(RoleManager::class.java)
+            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME) && !roleManager.isRoleHeld(RoleManager.ROLE_HOME)) {
+                homeRoleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                return
+            }
+        }
+        runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+    }
+
+    private fun openOloSettings() {
+        val currentCurve = prefs.getFloat(KEY_WAVE_CURVE_DP, 26f)
+        OloSettingsDialog.show(
+            context = this,
+            prefs = prefs,
+            currentCurveDp = currentCurve,
+            isDefaultLauncher = isDefaultLauncher(),
+            onCurveChanged = { dp ->
+                prefs.edit().putFloat(KEY_WAVE_CURVE_DP, dp).apply()
+                scrubber.setWaveAmplitudeDp(dp)
+            },
+            onThemeSelected = { theme ->
+                applyTheme(theme)
+            },
+            onRequestDefaultLauncher = {
+                requestDefaultLauncher()
+            }
+        )
+    }
+
+    private fun applyTheme(theme: ThemeTemplate) {
         currentTheme = theme
         if (theme.isWallpaperBacked) {
             rootContainer.setBackgroundResource(R.drawable.bg_scrim_gradient)
@@ -191,7 +301,6 @@ class HomeActivity : AppCompatActivity() {
         dateText.setShadowLayer(if (theme.isWallpaperBacked) 5f else 0f, 0f, 1f, shadowColor)
 
         searchButton.imageTintList = ColorStateList.valueOf(theme.textSecondary)
-        themeButton.imageTintList = ColorStateList.valueOf(theme.textSecondary)
 
         searchInput.setTextColor(theme.textPrimary)
         searchInput.setHintTextColor(theme.textMuted)
@@ -209,24 +318,16 @@ class HomeActivity : AppCompatActivity() {
         letterBubble.background = bubbleBg
         letterBubble.setTextColor(theme.textPrimary)
 
+        val pillBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 20f * resources.displayMetrics.density
+            setColor(theme.surfaceColor)
+        }
+        themeToastPill.background = pillBg
+        themeToastPill.setTextColor(theme.textPrimary)
+
         scrubber.setThemeColors(theme.textPrimary, theme.isWallpaperBacked)
         adapter.setTheme(theme)
-    }
-
-    private fun showThemePicker() {
-        val themes = OloTheme.entries
-        val names = themes.map { it.displayName }.toTypedArray()
-        val checked = themes.indexOf(currentTheme).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle(R.string.choose_theme)
-            .setSingleChoiceItems(names, checked) { dialog, which ->
-                val selected = themes[which]
-                prefs.edit().putString(KEY_THEME, selected.id).apply()
-                applyTheme(selected)
-                dialog.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
     }
 
     private fun enterHomeMode() {
@@ -332,8 +433,10 @@ class HomeActivity : AppCompatActivity() {
         val menu = PopupMenu(this, anchor)
         val toggleId = 1
         val infoId = 2
+        val settingsId = 3
         menu.menu.add(0, toggleId, 0, if (isFavorite) R.string.unpin_favorite else R.string.pin_favorite)
         menu.menu.add(0, infoId, 1, R.string.app_info)
+        menu.menu.add(0, settingsId, 2, R.string.olo_settings)
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 toggleId -> {
@@ -350,6 +453,10 @@ class HomeActivity : AppCompatActivity() {
                     startActivity(infoIntent)
                     true
                 }
+                settingsId -> {
+                    openOloSettings()
+                    true
+                }
                 else -> false
             }
         }
@@ -358,6 +465,6 @@ class HomeActivity : AppCompatActivity() {
 
     private companion object {
         const val KEY_FAVORITES = "favorite_components"
-        const val KEY_THEME = "selected_theme"
+        const val KEY_WAVE_CURVE_DP = "wave_curve_dp"
     }
 }
