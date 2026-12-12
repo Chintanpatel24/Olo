@@ -3,6 +3,7 @@ name: Build Olo APK
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
     paths-ignore:
       - '**.md'
       - '.gitignore'
@@ -63,6 +64,19 @@ jobs:
             olo-debug.apk
             olo-debug.apk.sha256
           if-no-files-found: error
+
+      - name: Publish Tagged Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          cp olo-debug.apk "olo-${TAG}.apk"
+          sha256sum "olo-${TAG}.apk" > "olo-${TAG}.apk.sha256"
+          gh release create "${TAG}" "olo-${TAG}.apk" "olo-${TAG}.apk.sha256" \
+            --target "${{ github.sha }}" \
+            --title "Olo ${TAG}" \
+            --notes "Release ${TAG} (built from \`${{ github.sha }}\`)"
 
       - name: Publish Rolling Release on main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
