@@ -5,6 +5,10 @@
 > [!IMPORTANT]
 > **Only tested on Google Pixel 9 Pro.** Other devices and Android OEM skins are untested.
 
+<div align=center>
+<img width="574" alt="olo" src="https://github.com/user-attachments/assets/c62da670-c4de-4469-bcc7-040cdbb25705" />
+</div>
+
 ## Features
 
 - **Favorites-Only Home Screen**: Keeps your home screen calm with a clean Clock/Date header and your pinned apps. Long-press any app to add or remove it from favorites.
