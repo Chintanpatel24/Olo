@@ -1,13 +1,13 @@
+<div align=center>
+<img width="100" alt="olo" src="https://github.com/user-attachments/assets/c62da670-c4de-4469-bcc7-040cdbb25705" />
+</div>
+
 # Olo
 
 **Olo** is a minimal, pure UI-layer Android home launcher designed for speed, legibility, and strict privacy. It runs no background services, makes no network requests, and requests only the permissions Android requires to list your installed apps and Private Space.
 
 > [!IMPORTANT]
 > **Only tested on Google Pixel 9 Pro.** Other devices and Android OEM skins are untested.
-
-<div align=center>
-<img width="574" alt="olo" src="https://github.com/user-attachments/assets/c62da670-c4de-4469-bcc7-040cdbb25705" />
-</div>
 
 ## Features
 
